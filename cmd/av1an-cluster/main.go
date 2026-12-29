@@ -88,15 +88,25 @@ func runServer(args []string) error {
 		cfg.Server.DryRun = true
 	}
 
-	if dir := filepath.Dir(cfg.Server.DBPath); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("create db dir: %w", err)
+	var st store.Store
+	switch strings.ToLower(cfg.Server.DBDriver) {
+	case "postgres", "postgresql", "pgx":
+		st, err = store.OpenPostgres(cfg.Server.PostgresDSN)
+		if err != nil {
+			return fmt.Errorf("open postgres store: %w", err)
 		}
-	}
-
-	st, err := store.OpenSQLite(cfg.Server.DBPath)
-	if err != nil {
-		return fmt.Errorf("open sqlite store: %w", err)
+	case "", "sqlite":
+		if dir := filepath.Dir(cfg.Server.DBPath); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return fmt.Errorf("create db dir: %w", err)
+			}
+		}
+		st, err = store.OpenSQLite(cfg.Server.DBPath)
+		if err != nil {
+			return fmt.Errorf("open sqlite store: %w", err)
+		}
+	default:
+		return fmt.Errorf("unsupported db_driver %q (use sqlite or postgres)", cfg.Server.DBDriver)
 	}
 	defer func() { _ = st.Close() }()
 

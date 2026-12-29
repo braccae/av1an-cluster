@@ -47,7 +47,9 @@ type HooksConfig struct {
 
 type ServerConfig struct {
 	ListenAddr           string   `json:"listen_addr"`
+	DBDriver             string   `json:"db_driver"`
 	DBPath               string   `json:"db_path"`
+	PostgresDSN          string   `json:"postgres_dsn"`
 	AuthToken            string   `json:"auth_token"`
 	MediaRoots           []string `json:"media_roots"`
 	StagingDir           string   `json:"staging_dir"`
@@ -84,6 +86,7 @@ func Default() Config {
 	return Config{
 		Server: ServerConfig{
 			ListenAddr:           ":8080",
+			DBDriver:             "sqlite",
 			DBPath:               "./av1an-cluster.db",
 			MediaRoots:           []string{"/media"},
 			StagingDir:           "./staging",
@@ -125,6 +128,9 @@ func Load(path string) (Config, error) {
 		}
 	}
 	applyEnv(&cfg)
+	if cfg.Server.DBDriver == "" {
+		cfg.Server.DBDriver = "sqlite"
+	}
 	if cfg.Server.LeaseTTLSeconds <= 0 {
 		cfg.Server.LeaseTTLSeconds = 120
 	}
@@ -150,8 +156,14 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("AV1AN_LISTEN_ADDR"); v != "" {
 		cfg.Server.ListenAddr = v
 	}
+	if v := os.Getenv("AV1AN_DB_DRIVER"); v != "" {
+		cfg.Server.DBDriver = strings.ToLower(v)
+	}
 	if v := os.Getenv("AV1AN_DB_PATH"); v != "" {
 		cfg.Server.DBPath = v
+	}
+	if v := os.Getenv("AV1AN_POSTGRES_DSN"); v != "" {
+		cfg.Server.PostgresDSN = v
 	}
 	if v := os.Getenv("AV1AN_AUTH_TOKEN"); v != "" {
 		cfg.Server.AuthToken = v
@@ -207,6 +219,7 @@ func (s ServerConfig) LeaseTTL() time.Duration {
 func (c Config) Sanitized() map[string]any {
 	return map[string]any{
 		"listen_addr":            c.Server.ListenAddr,
+		"db_driver":              c.Server.DBDriver,
 		"media_roots":            c.Server.MediaRoots,
 		"lease_ttl_seconds":      c.Server.LeaseTTLSeconds,
 		"max_concurrent_uploads": c.Server.MaxConcurrentUploads,
