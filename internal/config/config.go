@@ -55,6 +55,8 @@ type ServerConfig struct {
 	StagingDir           string   `json:"staging_dir"`
 	LeaseTTLSeconds      int      `json:"lease_ttl_seconds"`
 	MaxConcurrentUploads int      `json:"max_concurrent_uploads"`
+	EventBusURL          string   `json:"event_bus_url"`
+	EventBusChannel      string   `json:"event_bus_channel"`
 	DryRun               bool     `json:"dry_run"`
 	ReplaceOriginal      bool     `json:"replace_original"`
 }
@@ -92,6 +94,7 @@ func Default() Config {
 			StagingDir:           "./staging",
 			LeaseTTLSeconds:      120,
 			MaxConcurrentUploads: 2,
+			EventBusChannel:      "av1an-cluster:events",
 			DryRun:               false,
 			ReplaceOriginal:      false,
 		},
@@ -172,6 +175,12 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("AV1AN_STAGING_DIR"); v != "" {
 		cfg.Server.StagingDir = v
 	}
+	if v := os.Getenv("AV1AN_EVENT_BUS_URL"); v != "" {
+		cfg.Server.EventBusURL = v
+	}
+	if v := os.Getenv("AV1AN_EVENT_BUS_CHANNEL"); v != "" {
+		cfg.Server.EventBusChannel = v
+	}
 	if v := os.Getenv("AV1AN_MEDIA_ROOTS"); v != "" {
 		cfg.Server.MediaRoots = strings.Split(v, ",")
 	}
@@ -223,6 +232,7 @@ func (c Config) Sanitized() map[string]any {
 		"media_roots":            c.Server.MediaRoots,
 		"lease_ttl_seconds":      c.Server.LeaseTTLSeconds,
 		"max_concurrent_uploads": c.Server.MaxConcurrentUploads,
+		"event_bus_enabled":      c.Server.EventBusURL != "",
 		"dry_run":                c.Server.DryRun,
 		"replace_original":       c.Server.ReplaceOriginal,
 		"hooks": map[string]any{

@@ -12,6 +12,8 @@
     "staging_dir": "/var/lib/av1an-cluster/staging",
     "lease_ttl_seconds": 120,
     "max_concurrent_uploads": 2,
+    "event_bus_url": "",
+    "event_bus_channel": "av1an-cluster:events",
     "dry_run": false,
     "replace_original": false
   },

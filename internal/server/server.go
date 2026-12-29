@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"av1an-cluster/internal/config"
+	"av1an-cluster/internal/events"
 	"av1an-cluster/internal/hooks"
 	"av1an-cluster/internal/probe"
 	"av1an-cluster/internal/store"
@@ -36,8 +37,8 @@ type Server struct {
 	uploadSem  chan struct{}
 	mux        *http.ServeMux
 
-	sseMu      sync.Mutex
-	sseClients map[chan string]struct{}
+	busMu sync.RWMutex
+	bus   events.Bus
 }
 
 func New(cfg config.Config, st store.Store, prober probe.Prober, disp *hooks.Dispatcher) *Server {
@@ -58,10 +59,26 @@ func New(cfg config.Config, st store.Store, prober probe.Prober, disp *hooks.Dis
 		dispatcher: disp,
 		uploadSem:  make(chan struct{}, maxUp),
 		mux:        http.NewServeMux(),
-		sseClients: make(map[chan string]struct{}),
+		bus:        events.NewMemoryBus(),
 	}
 	s.routes()
 	return s
+}
+
+func (s *Server) SetEventBus(bus events.Bus) {
+	if bus == nil {
+		return
+	}
+	s.busMu.Lock()
+	s.bus = bus
+	s.busMu.Unlock()
+}
+
+func (s *Server) eventBus() events.Bus {
+	s.busMu.RLock()
+	b := s.bus
+	s.busMu.RUnlock()
+	return b
 }
 
 func (s *Server) Handler() http.Handler { return s.mux }
@@ -103,14 +120,9 @@ func (s *Server) auth(next http.Handler) http.Handler {
 }
 
 func (s *Server) broadcast(msg string) {
-	s.sseMu.Lock()
-	defer s.sseMu.Unlock()
-	for ch := range s.sseClients {
-		select {
-		case ch <- msg:
-		default:
-		}
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = s.eventBus().Publish(ctx, msg)
 }
 
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
@@ -123,15 +135,12 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	ch := make(chan string, 8)
-	s.sseMu.Lock()
-	s.sseClients[ch] = struct{}{}
-	s.sseMu.Unlock()
-	defer func() {
-		s.sseMu.Lock()
-		delete(s.sseClients, ch)
-		s.sseMu.Unlock()
-	}()
+	ch, unsub, err := s.eventBus().Subscribe(r.Context())
+	if err != nil {
+		http.Error(w, "event bus unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	defer unsub()
 
 	_, _ = fmt.Fprintf(w, "data: connected\n\n")
 	flusher.Flush()
@@ -139,7 +148,10 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case msg := <-ch:
+		case msg, ok := <-ch:
+			if !ok {
+				return
+			}
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", msg)
 			flusher.Flush()
 		}
