@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Av1an Cluster Orchestrator</title>
+  <style>
+    :root {
+      --bg: #0b0e14; --panel: #121722; --border: #232c3d;
+      --text: #d7e0f0; --muted: #7f8da6; --accent: #5cc8ff;
+      --ok: #4ad295; --warn: #f0b429; --err: #f26d6d; --purple: #b388ff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--bg); color: var(--text); font-size: 13px; }
+    header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .brand { font-weight: 700; font-size: 15px; color: var(--accent); letter-spacing: 0.5px; }
+    .telemetry { display: flex; flex-wrap: wrap; gap: 18px; }
+    .metric span { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .metric strong { font-size: 15px; }
+    main { display: grid; grid-template-columns: 1fr 310px; gap: 16px; padding: 16px 20px; }
+    @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 14px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+    .workers { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .worker { border: 1px solid var(--border); border-radius: 5px; padding: 10px; background: #0e131c; }
+    .worker-head { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 6px; }
+    .pill { padding: 2px 7px; border-radius: 99px; font-size: 11px; border: 1px solid var(--border); }
+    .s-queued { color: var(--muted); }
+    .s-encoding, .s-verifying, .s-swapping, .s-notifying { color: var(--accent); border-color: var(--accent); }
+    .s-done { color: var(--ok); border-color: var(--ok); }
+    .s-failed { color: var(--err); border-color: var(--err); }
+    .s-cancelled { color: var(--warn); border-color: var(--warn); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+    input, select, button { background: #0e131c; color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 6px 9px; font-family: inherit; font-size: 12px; }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: var(--muted); }
+    .hook-row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--border); }
+    .hook-row:last-child { border-bottom: 0; }
+    .on { color: var(--ok); } .off { color: var(--muted); }
+    .path { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">AV1AN // CLUSTER ORCHESTRATOR</div>
+    <div class="telemetry">
+      <div class="metric"><span>Workers</span><strong id="m-workers">0</strong></div>
+      <div class="metric"><span>Queued</span><strong id="m-queued">0</strong></div>
+      <div class="metric"><span>Encoding</span><strong id="m-encoding">0</strong></div>
+      <div class="metric"><span>Done</span><strong id="m-done">0</strong></div>
+      <div class="metric"><span>Failed</span><strong id="m-failed">0</strong></div>
+      <div class="metric"><span>Saved</span><strong id="m-saved">0 GiB</strong></div>
+    </div>
+  </header>
+  <main>
+    <section>
+      <div class="card">
+        <h2>Worker Pool</h2>
+        <div id="workers" class="workers"></div>
+      </div>
+      <div class="card">
+        <h2>Paginated Job Queue</h2>
+        <div class="toolbar">
+          <select id="state-filter">
+            <option value="">All states</option>
+            <option value="queued">queued</option>
+            <option value="encoding">encoding</option>
+            <option value="verifying">verifying</option>
+            <option value="swapping">swapping</option>
+            <option value="done">done</option>
+            <option value="failed">failed</option>
+            <option value="cancelled">cancelled</option>
+          </select>
+          <input id="enqueue-path" placeholder="/media/movies/Film.mkv" size="34" />
+          <button id="enqueue-btn">Enqueue File</button>
+          <button id="scan-btn">Scan Library</button>
+        </div>
+        <table>
+          <thead>
+            <tr><th>File</th><th>State</th><th>Progress</th><th>Worker</th><th>Hook</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="jobs-body"></tbody>
+        </table>
+        <div class="pager">
+          <span id="pager-info">Page 1</span>
+          <div>
+            <button id="prev-page">Prev</button>
+            <button id="next-page">Next</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <aside>
+      <div class="card">
+        <h2>Hooks &amp; Config</h2>
+        <div id="hooks-panel"></div>
+      </div>
+    </aside>
+  </main>
+  <script>
+    let offset = 0;
+    const limit = 20;
+    let total = 0;
+
+    function fmtGiB(bytes) {
+      return (bytes / (1024 ** 3)).toFixed(2) + " GiB";
+    }
+
+    async function refresh() {
+      const state = document.getElementById("state-filter").value;
+      const [stats, workers, jobsResp, cfg] = await Promise.all([
+        fetch("/api/stats").then(r => r.json()),
+        fetch("/api/workers").then(r => r.json()),
+        fetch(`/api/jobs?limit=${limit}&offset=${offset}&state=${encodeURIComponent(state)}`).then(r => r.json()),
+        fetch("/api/config").then(r => r.json()),
+      ]);
+      document.getElementById("m-workers").textContent = stats.active_workers || 0;
+      document.getElementById("m-queued").textContent = (stats.by_state && stats.by_state.queued) || 0;
+      document.getElementById("m-encoding").textContent = (stats.by_state && stats.by_state.encoding) || 0;
+      document.getElementById("m-done").textContent = (stats.by_state && stats.by_state.done) || 0;
+      document.getElementById("m-failed").textContent = (stats.by_state && stats.by_state.failed) || 0;
+      document.getElementById("m-saved").textContent = fmtGiB(stats.total_saved_bytes || 0);
+
+      const wEl = document.getElementById("workers");
+      wEl.innerHTML = (workers || []).length ? workers.map(w => `
+        <div class="worker">
+          <div class="worker-head"><span>${w.node_id}</span><span class="pill">${w.transport}</span></div>
+          <div>encoder: ${w.encoder}</div>
+          <div>job: ${w.active_job_id || "idle"}</div>
+        </div>
+      `).join("") : '<div class="off">No workers registered</div>';
+
+      total = jobsResp.total || 0;
+      const tbody = document.getElementById("jobs-body");
+      tbody.innerHTML = (jobsResp.jobs || []).map(j => `
+        <tr>
+          <td class="path" title="${j.src_path}">${j.src_path}</td>
+          <td><span class="pill s-${j.state}">${j.state}</span></td>
+          <td>${j.scene_total ? `${j.scene_current}/${j.scene_total}` : "-"}</td>
+          <td>${j.worker_id || "-"}</td>
+          <td>${j.hook_status}</td>
+          <td>
+            ${(j.state === "failed" || j.state === "cancelled") ? `<button onclick="jobAction('${j.id}','retry')">Retry</button>` : ""}
+            ${(j.state === "queued" || j.state === "encoding") ? `<button onclick="jobAction('${j.id}','cancel')">Cancel</button>` : ""}
+          </td>
+        </tr>
+      `).join("");
+      document.getElementById("pager-info").textContent = `Showing ${offset + 1}-${Math.min(offset + limit, total)} of ${total}`;
+
+      const h = (cfg && cfg.hooks) || {};
+      const rows = [
+        ["Notify Mode", h.notify_mode || "builtin", true],
+        ["Sonarr", h.sonarr_enabled ? "enabled" : "off", h.sonarr_enabled],
+        ["Radarr", h.radarr_enabled ? "enabled" : "off", h.radarr_enabled],
+        ["Lidarr", h.lidarr_enabled ? "enabled" : "off", h.lidarr_enabled],
+        ["Jellyfin", h.jellyfin_enabled ? "enabled" : "off", h.jellyfin_enabled],
+        ["Webhook (n8n)", h.webhook_enabled ? "enabled" : "off (default)", h.webhook_enabled],
+        ["Dry Run", cfg.dry_run ? "ON" : "off", cfg.dry_run],
+      ];
+      document.getElementById("hooks-panel").innerHTML = rows.map(([k, v, on]) =>
+        `<div class="hook-row"><span>${k}</span><span class="${on ? "on" : "off"}">${v}</span></div>`
+      ).join("");
+    }
+
+    async function jobAction(id, action) {
+      await fetch(`/api/jobs/${id}/${action}`, { method: "POST" });
+      refresh();
+    }
+
+    document.getElementById("state-filter").onchange = () => { offset = 0; refresh(); };
+    document.getElementById("prev-page").onclick = () => { offset = Math.max(0, offset - limit); refresh(); };
+    document.getElementById("next-page").onclick = () => { if (offset + limit < total) { offset += limit; refresh(); } };
+    document.getElementById("enqueue-btn").onclick = async () => {
+      const p = document.getElementById("enqueue-path").value.trim();
+      if (!p) return;
+      await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src_path: p }) });
+      document.getElementById("enqueue-path").value = "";
+      refresh();
+    };
+    document.getElementById("scan-btn").onclick = async () => {
+      await fetch("/api/scan", { method: "POST" });
+      refresh();
+    };
+
+    refresh();
+    const es = new EventSource("/api/events");
+    es.onmessage = () => refresh();
+  </script>
+</body>
+</html>

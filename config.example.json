@@ -1,0 +1,67 @@
+{
+  "server": {
+    "listen_addr": ":8080",
+    "db_path": "/var/lib/av1an-cluster/av1an-cluster.db",
+    "auth_token": "change-me-cluster-secret",
+    "media_roots": [
+      "/media/movies",
+      "/media/tv"
+    ],
+    "staging_dir": "/var/lib/av1an-cluster/staging",
+    "lease_ttl_seconds": 120,
+    "max_concurrent_uploads": 2,
+    "dry_run": false,
+    "replace_original": false
+  },
+  "worker": {
+    "server_url": "http://127.0.0.1:8080",
+    "node_id": "worker-01",
+    "auth_token": "change-me-cluster-secret",
+    "transport": "http",
+    "scratch_dir": "/var/tmp/av1an-cluster/scratch",
+    "encoder": "svt-av1",
+    "av1an_args": [
+      "-e",
+      "svt-av1",
+      "-v",
+      "--preset 5 --crf 28 --input-depth 10",
+      "-a",
+      "-c:a libopus -b:a 128k"
+    ],
+    "poll_seconds": 5,
+    "heartbeat_seconds": 30,
+    "max_concurrent": 1
+  },
+  "hooks": {
+    "notify_mode": "builtin",
+    "sonarr": {
+      "enabled": false,
+      "url": "http://127.0.0.1:8989",
+      "api_key": "",
+      "path_prefix": "/media/tv"
+    },
+    "radarr": {
+      "enabled": false,
+      "url": "http://127.0.0.1:7878",
+      "api_key": "",
+      "path_prefix": "/media/movies"
+    },
+    "lidarr": {
+      "enabled": false,
+      "url": "http://127.0.0.1:8686",
+      "api_key": "",
+      "path_prefix": "/media/music"
+    },
+    "jellyfin": {
+      "enabled": false,
+      "url": "http://127.0.0.1:8096",
+      "api_key": ""
+    },
+    "webhook": {
+      "enabled": false,
+      "url": "",
+      "secret": "",
+      "max_retries": 3
+    }
+  }
+}

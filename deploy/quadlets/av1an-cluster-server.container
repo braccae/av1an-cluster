@@ -1,0 +1,27 @@
+[Unit]
+Description=Av1an Cluster Orchestrator Server
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=ghcr.io/braccae/av1an-cluster:latest
+ContainerName=av1an-cluster-server
+AutoUpdate=registry
+Exec=server -config /etc/av1an-cluster/config.json
+PublishPort=8080:8080
+EnvironmentFile=%h/.config/av1an-cluster/av1an-cluster.env
+Volume=%h/.config/av1an-cluster/config.json:/etc/av1an-cluster/config.json:ro,Z
+Volume=%h/.local/share/av1an-cluster:/var/lib/av1an-cluster:Z
+Volume=/mnt/media:/media:rw
+HealthCmd=wget -qO- http://127.0.0.1:8080/healthz || exit 1
+HealthInterval=30s
+HealthTimeout=5s
+HealthRetries=3
+
+[Service]
+Restart=on-failure
+RestartSec=15s
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

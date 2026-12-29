@@ -1,0 +1,25 @@
+[Unit]
+Description=Av1an Cluster Encoding Worker
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=ghcr.io/braccae/av1an-cluster:latest
+ContainerName=av1an-cluster-worker
+AutoUpdate=registry
+Exec=worker -config /etc/av1an-cluster/config.json
+EnvironmentFile=%h/.config/av1an-cluster/av1an-cluster.env
+Volume=%h/.config/av1an-cluster/config.json:/etc/av1an-cluster/config.json:ro,Z
+Volume=%h/.cache/av1an-cluster/scratch:/var/tmp/av1an-cluster/scratch:Z
+# Uncomment for local-mount transport (shared NFS/SMB/host media mount):
+# Volume=/mnt/media:/media:rw
+
+[Service]
+Restart=always
+RestartSec=15s
+Nice=10
+# Optional CPU quota cap (e.g., 400% = 4 cores):
+# CPUQuota=400%
+
+[Install]
+WantedBy=default.target
