@@ -4,4 +4,4 @@ bin/
 *.db-wal
 staging/
 scratch/
-av1an-cluster
+/av1an-cluster
