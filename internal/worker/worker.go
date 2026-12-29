@@ -99,6 +99,7 @@ type Worker struct {
 	client    *http.Client
 	transport transport.Transport
 	encoder   Encoder
+	now       func() time.Time
 }
 
 func New(cfg config.WorkerConfig, tr transport.Transport, enc Encoder, client *http.Client) *Worker {
@@ -115,7 +116,13 @@ func New(cfg config.WorkerConfig, tr transport.Transport, enc Encoder, client *h
 	if enc == nil {
 		enc = &Av1anEncoder{Args: cfg.Av1anArgs}
 	}
-	return &Worker{cfg: cfg, client: client, transport: tr, encoder: enc}
+	return &Worker{cfg: cfg, client: client, transport: tr, encoder: enc, now: time.Now}
+}
+
+func (w *Worker) SetClock(fn func() time.Time) {
+	if fn != nil {
+		w.now = fn
+	}
 }
 
 func (w *Worker) Register(ctx context.Context) error {
@@ -147,6 +154,15 @@ func (w *Worker) Register(ctx context.Context) error {
 
 // RunOnce attempts to lease and process one job. Returns (didWork, error).
 func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
+	nowFn := w.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	win, active := w.cfg.Schedule.ActiveWindow(nowFn())
+	if !active {
+		return false, nil
+	}
+
 	lease, err := w.claimLease(ctx)
 	if err != nil || lease == nil {
 		return false, err
@@ -188,7 +204,16 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 		return true, err
 	}
 
-	if err := w.encoder.Encode(ctx, srcLocal, outLocal, tempDir, func(c, t int) {
+	enc := w.encoder
+	if len(win.ThrottleArgs) > 0 {
+		if avEnc, ok := enc.(*Av1anEncoder); ok {
+			cp := *avEnc
+			cp.Args = win.ThrottleArgs
+			enc = &cp
+		}
+	}
+
+	if err := enc.Encode(ctx, srcLocal, outLocal, tempDir, func(c, t int) {
 		mu.Lock()
 		sceneCur, sceneTot = c, t
 		mu.Unlock()

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"av1an-cluster/internal/schedule"
 )
 
 type NotifyMode string
@@ -71,8 +73,9 @@ type WorkerConfig struct {
 	Encoder          string   `json:"encoder"` // "svt-av1"
 	Av1anArgs        []string `json:"av1an_args"`
 	PollSeconds      int      `json:"poll_seconds"`
-	HeartbeatSeconds int      `json:"heartbeat_seconds"`
-	MaxConcurrent    int      `json:"max_concurrent"`
+	HeartbeatSeconds int               `json:"heartbeat_seconds"`
+	MaxConcurrent    int               `json:"max_concurrent"`
+	Schedule         schedule.Schedule `json:"schedule"`
 }
 
 type Config struct {
@@ -206,6 +209,15 @@ func applyEnv(cfg *Config) {
 	}
 	if v := os.Getenv("AV1AN_SCRATCH_DIR"); v != "" {
 		cfg.Worker.ScratchDir = v
+	}
+	if v := os.Getenv("AV1AN_SCHEDULE_WINDOWS"); v != "" {
+		if wins, err := schedule.ParseCompactWindows(v); err == nil && len(wins) > 0 {
+			cfg.Worker.Schedule.Enabled = true
+			cfg.Worker.Schedule.Windows = wins
+		}
+	}
+	if v := os.Getenv("AV1AN_SCHEDULE_TZ"); v != "" {
+		cfg.Worker.Schedule.Timezone = v
 	}
 	if v := os.Getenv("WEBHOOK_ENABLED"); v != "" {
 		cfg.Hooks.Webhook.Enabled = strings.EqualFold(v, "true") || v == "1"

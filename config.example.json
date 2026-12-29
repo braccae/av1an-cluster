@@ -35,7 +35,19 @@
     ],
     "poll_seconds": 5,
     "heartbeat_seconds": 30,
-    "max_concurrent": 1
+    "max_concurrent": 1,
+    "schedule": {
+      "enabled": false,
+      "timezone": "America/New_York",
+      "windows": [
+        {
+          "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+          "start": "22:00",
+          "end": "06:00",
+          "max_concurrent": 1
+        }
+      ]
+    }
   },
   "hooks": {
     "notify_mode": "builtin",
