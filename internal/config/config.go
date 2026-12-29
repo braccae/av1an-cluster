@@ -57,6 +57,7 @@ type ServerConfig struct {
 	MaxConcurrentUploads int      `json:"max_concurrent_uploads"`
 	EventBusURL          string   `json:"event_bus_url"`
 	EventBusChannel      string   `json:"event_bus_channel"`
+	MetricsEnabled       bool     `json:"metrics_enabled"`
 	DryRun               bool     `json:"dry_run"`
 	ReplaceOriginal      bool     `json:"replace_original"`
 }
@@ -95,6 +96,7 @@ func Default() Config {
 			LeaseTTLSeconds:      120,
 			MaxConcurrentUploads: 2,
 			EventBusChannel:      "av1an-cluster:events",
+			MetricsEnabled:       true,
 			DryRun:               false,
 			ReplaceOriginal:      false,
 		},
@@ -187,6 +189,9 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("AV1AN_DRY_RUN"); v != "" {
 		cfg.Server.DryRun = strings.EqualFold(v, "true") || v == "1"
 	}
+	if v := os.Getenv("AV1AN_METRICS_ENABLED"); v != "" {
+		cfg.Server.MetricsEnabled = strings.EqualFold(v, "true") || v == "1"
+	}
 	if v := os.Getenv("AV1AN_REPLACE_ORIGINAL"); v != "" {
 		cfg.Server.ReplaceOriginal = strings.EqualFold(v, "true") || v == "1"
 	}
@@ -233,6 +238,7 @@ func (c Config) Sanitized() map[string]any {
 		"lease_ttl_seconds":      c.Server.LeaseTTLSeconds,
 		"max_concurrent_uploads": c.Server.MaxConcurrentUploads,
 		"event_bus_enabled":      c.Server.EventBusURL != "",
+		"metrics_enabled":        c.Server.MetricsEnabled,
 		"dry_run":                c.Server.DryRun,
 		"replace_original":       c.Server.ReplaceOriginal,
 		"hooks": map[string]any{
