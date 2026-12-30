@@ -1,7 +1,9 @@
 {
   "server": {
     "listen_addr": ":8080",
+    "db_driver": "sqlite",
     "db_path": "/var/lib/av1an-cluster/av1an-cluster.db",
+    "postgres_dsn": "",
     "auth_token": "change-me-cluster-secret",
     "media_roots": [
       "/media/movies",
