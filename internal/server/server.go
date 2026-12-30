@@ -20,6 +20,7 @@ import (
 	"av1an-cluster/internal/config"
 	"av1an-cluster/internal/events"
 	"av1an-cluster/internal/hooks"
+	"av1an-cluster/internal/metrics"
 	"av1an-cluster/internal/probe"
 	"av1an-cluster/internal/store"
 	"av1an-cluster/internal/web"
@@ -34,6 +35,7 @@ type Server struct {
 	store      store.Store
 	prober     probe.Prober
 	dispatcher *hooks.Dispatcher
+	metrics    *metrics.Registry
 	uploadSem  chan struct{}
 	mux        *http.ServeMux
 
@@ -57,6 +59,7 @@ func New(cfg config.Config, st store.Store, prober probe.Prober, disp *hooks.Dis
 		store:      st,
 		prober:     prober,
 		dispatcher: disp,
+		metrics:    metrics.NewRegistry(),
 		uploadSem:  make(chan struct{}, maxUp),
 		mux:        http.NewServeMux(),
 		bus:        events.NewMemoryBus(),
@@ -101,6 +104,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	if s.cfg.Server.MetricsEnabled {
+		s.mux.Handle("/metrics", s.metrics.Handler(s.store))
+	}
 
 	// Embedded WebUI
 	s.mux.Handle("/", web.Handler())
@@ -331,6 +337,7 @@ func (s *Server) handleLease(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	s.metrics.IncLeaseClaimed()
 	s.broadcast("job_leased")
 	writeJSON(w, http.StatusOK, lease)
 }
@@ -453,14 +460,17 @@ func (s *Server) handleJobSub(w http.ResponseWriter, r *http.Request) {
 		}
 		stagedPath, err := s.receiveUpload(jobID, r.Body, r.Header.Get("X-Content-SHA256"))
 		if err != nil {
+			s.metrics.IncUploadFailed()
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		if err := s.verifySwapCommit(r.Context(), jobID, token, stagedPath); err != nil {
+			s.metrics.IncUploadFailed()
 			_ = os.Remove(stagedPath)
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
+		s.metrics.IncUploadCompleted()
 		writeJSON(w, http.StatusOK, map[string]string{"status": "done"})
 
 	case "commit-local":
@@ -481,9 +491,11 @@ func (s *Server) handleJobSub(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.verifySwapCommit(r.Context(), jobID, token, req.StagedPath); err != nil {
+			s.metrics.IncUploadFailed()
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
+		s.metrics.IncUploadCompleted()
 		writeJSON(w, http.StatusOK, map[string]string{"status": "done"})
 	default:
 		writeError(w, http.StatusNotFound, "not found")
@@ -581,13 +593,16 @@ func (s *Server) runHooks(job *store.Job, evType hooks.EventType, errMsg string)
 		Error:   errMsg,
 	})
 	if err != nil {
+		s.metrics.IncHookStatus(store.HookFailed)
 		_ = s.store.UpdateHookStatus(ctx, job.ID, store.HookFailed, err.Error())
 		return
 	}
 	if !sent {
+		s.metrics.IncHookStatus(store.HookSkipped)
 		_ = s.store.UpdateHookStatus(ctx, job.ID, store.HookSkipped, "")
 		return
 	}
+	s.metrics.IncHookStatus(store.HookSent)
 	_ = s.store.UpdateHookStatus(ctx, job.ID, store.HookSent, "")
 }
 

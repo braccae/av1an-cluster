@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -227,4 +228,27 @@ func TestFullHTTPUploadVerifySwapAndHooks(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for hook_status=skipped")
+}
+
+func TestPrometheusMetricsEndpoint(t *testing.T) {
+	cfg := config.Default()
+	cfg.Server.StagingDir = t.TempDir()
+	cfg.Server.MetricsEnabled = true
+	_, st, ts := newTestServer(t, cfg, &fakeProber{})
+
+	_, _ = st.Enqueue(context.Background(), "/media/m1.mkv", "/media/m1.AV1.mkv", 4096)
+
+	resp, err := http.Get(ts.URL + "/metrics")
+	if err != nil {
+		t.Fatalf("GET /metrics: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	text := string(body)
+	if !strings.Contains(text, `av1an_cluster_jobs_total{state="queued"} 1`) {
+		t.Fatalf("expected queued job gauge in /metrics:\n%s", text)
+	}
 }
