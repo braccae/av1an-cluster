@@ -12,6 +12,7 @@ import (
 	"av1an-cluster/internal/config"
 	"av1an-cluster/internal/hooks"
 	"av1an-cluster/internal/probe"
+	"av1an-cluster/internal/schedule"
 	"av1an-cluster/internal/server"
 	"av1an-cluster/internal/store"
 )
@@ -143,4 +144,67 @@ func TestWorkerE2EHTTPAndLocalMount(t *testing.T) {
 			t.Fatalf("job did not settle to done + hook_status=skipped")
 		})
 	}
+}
+
+func TestWorkerScheduleBlocksOutsideWindowAndRunsInside(t *testing.T) {
+	mediaDir := t.TempDir()
+	srcPath := filepath.Join(mediaDir, "movie.mkv")
+	dstPath := filepath.Join(mediaDir, "movie.AV1.mkv")
+	_ = os.WriteFile(srcPath, bytes.Repeat([]byte("X"), 2048), 0o644)
+
+	cfg := config.Default()
+	cfg.Server.StagingDir = t.TempDir()
+	st, err := store.OpenSQLite(filepath.Join(t.TempDir(), "sched.db"))
+	if err != nil {
+		t.Fatalf("OpenSQLite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	srv := server.New(cfg, st, &stubProber{srcPath: srcPath}, hooks.NewDispatcher(cfg.Hooks, nil))
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	job, err := st.Enqueue(context.Background(), srcPath, dstPath, 2048)
+	if err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+
+	wCfg := cfg.Worker
+	wCfg.ServerURL = ts.URL
+	wCfg.NodeID = "sched-worker"
+	wCfg.ScratchDir = t.TempDir()
+	wCfg.Schedule = schedule.Schedule{
+		Enabled:  true,
+		Timezone: "UTC",
+		Windows:  []schedule.Window{{Start: "22:00", End: "06:00"}},
+	}
+
+	w := New(wCfg, nil, &stubEncoder{payload: bytes.Repeat([]byte("Y"), 1024)}, ts.Client())
+
+	// 14:00 UTC is outside 22:00-06:00 -> worker must not lease the job.
+	w.SetClock(func() time.Time { return time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC) })
+	worked, err := w.RunOnce(context.Background())
+	if err != nil || worked {
+		t.Fatalf("expected paused outside window, got worked=%v err=%v", worked, err)
+	}
+	stillQueued, _ := st.GetJob(context.Background(), job.ID)
+	if stillQueued.State != store.StateQueued {
+		t.Fatalf("expected job still queued, got %s", stillQueued.State)
+	}
+
+	// 23:00 UTC is inside 22:00-06:00 -> worker leases and completes the job.
+	w.SetClock(func() time.Time { return time.Date(2026, 12, 29, 23, 0, 0, 0, time.UTC) })
+	worked, err = w.RunOnce(context.Background())
+	if err != nil || !worked {
+		t.Fatalf("expected active inside window, got worked=%v err=%v", worked, err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		done, _ := st.GetJob(context.Background(), job.ID)
+		if done != nil && done.State == store.StateDone && done.HookStatus == store.HookSkipped {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("scheduled job did not settle to done")
 }
