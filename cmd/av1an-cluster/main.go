@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"av1an-cluster/internal/config"
+	"av1an-cluster/internal/events"
 	"av1an-cluster/internal/hooks"
 	"av1an-cluster/internal/server"
 	"av1an-cluster/internal/store"
@@ -111,6 +112,14 @@ func runServer(args []string) error {
 	defer func() { _ = st.Close() }()
 
 	srv := server.New(cfg, st, nil, nil)
+	if cfg.Server.EventBusURL != "" {
+		bus, err := events.NewRedisBus(cfg.Server.EventBusURL, cfg.Server.EventBusChannel)
+		if err != nil {
+			return fmt.Errorf("init valkey/redis event bus: %w", err)
+		}
+		defer func() { _ = bus.Close() }()
+		srv.SetEventBus(bus)
+	}
 	httpSrv := &http.Server{
 		Addr:              cfg.Server.ListenAddr,
 		Handler:           srv.Handler(),
